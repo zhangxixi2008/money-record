@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+  <meta name="theme-color" content="#4CAF50">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <link rel="manifest" href="./manifest.json">
+  <title>记账</title>
+  <link rel="stylesheet" href="./css/style.css">
+</head>
+<body>
+  <div id="app">
+    <!-- 顶部状态栏区域 -->
+    <header class="app-header" id="appHeader">
+      <h1 id="pageTitle">记账</h1>
+    </header>
+
+    <!-- 主内容区(各页面挂载点) -->
+    <main id="main" class="main-content"></main>
+
+    <!-- 底部导航 -->
+    <nav class="bottom-nav" id="bottomNav">
+      <a href="#home"           class="nav-item active" data-route="home">🏠 <span>记账</span></a>
+      <a href="#stats"          class="nav-item"        data-route="stats">📊 <span>统计</span></a>
+      <a href="#reimbursement"  class="nav-item"        data-route="reimbursement">💼 <span>报销</span></a>
+      <a href="#settings"       class="nav-item"        data-route="settings">⚙️ <span>我的</span></a>
+    </nav>
+  </div>
+
+  <!-- 脚本(顺序加载) -->
+  <script src="./js/db.js"></script>
+  <script src="./js/home.js"></script>
+  <script src="./js/stats.js"></script>
+  <script src="./js/stats-list.js"></script>
+  <script src="./js/stats-charts.js"></script>
+  <script src="./js/stats-calendar.js"></script>
+  <script src="./js/reimbursement.js"></script>
+  <script src="./js/settings.js"></script>
+  <script src="./js/app.js"></script>
+</body>
+</html>
