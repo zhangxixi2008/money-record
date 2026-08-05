@@ -167,6 +167,7 @@ const Reimbursement = (() => {
           } else if (act === 'back') {
             rec.status = btn.dataset.to;
             delete rec.submittedDate;
+            delete rec.receivedDate;  // 防御性清理:退回时一并清收到日期
             await DB.put('reimbursements', rec);
             App.toast('已退回到待报销');
             render();
@@ -174,9 +175,9 @@ const Reimbursement = (() => {
             openEditor(rec);
           } else if (act === 'delete') {
             if (!confirm('确定删除该报销记录?\n关联的图片附件也会一并删除。')) return;
-            // 删除关联图片
+            // 删除关联图片(单个失败不应阻断其余附件清理,避免孤儿数据)
             for (const attId of (rec.attachmentIds || [])) {
-              await DB.delete('reim_attachments', attId);
+              try { await DB.delete('reim_attachments', attId); } catch(e) {}
             }
             await DB.delete('reimbursements', id);
             App.toast('已删除');
@@ -315,13 +316,13 @@ const Reimbursement = (() => {
       };
     });
 
-    // 删除附件
+    // 删除附件(软删除:仅从 editingAttachmentIds 移除,不直接删除 DB)
+    // 实际删除时机:保存时根据 existing 对比统一清理;取消编辑时新增项自动清理
     container.querySelectorAll('.att-thumb-del').forEach(btn => {
       btn.onclick = async (e) => {
         e.stopPropagation();
         const attId = Number(btn.dataset.attId);
         if (!confirm('删除该图片附件?')) return;
-        await DB.delete('reim_attachments', attId);
         editingAttachmentIds = editingAttachmentIds.filter(id => id !== attId);
         await renderEditorAttachments(container);
       };
@@ -417,6 +418,11 @@ const Reimbursement = (() => {
       document.body.appendChild(mask);
     }
 
+    // 重新打开编辑器前,释放上一轮残留的附件缩略图 Object URL
+    mask.querySelectorAll('img[src^="blob:"]').forEach(img => {
+      URL.revokeObjectURL(img.src);
+    });
+
     const rec = existing || {
       id: undefined,
       amount: '',
@@ -493,60 +499,78 @@ const Reimbursement = (() => {
     });
 
     mask.querySelector('#reimEditClose').onclick = async () => {
-      // 取消编辑时,如果是新增的报销项(没保存),清理孤儿图片
-      if (!existing) {
-        for (const attId of editingAttachmentIds) {
-          await DB.delete('reim_attachments', attId);
-        }
-      }
+      await cancelEditCleanup(existing);
       mask.classList.remove('show');
     };
     mask.onclick = async (e) => {
       if (e.target === mask) {
-        if (!existing) {
-          for (const attId of editingAttachmentIds) {
-            await DB.delete('reim_attachments', attId);
-          }
-        }
+        await cancelEditCleanup(existing);
         mask.classList.remove('show');
       }
     };
 
-    mask.querySelector('#reimSave').onclick = async () => {
-      const amount = parseFloat(mask.querySelector('#reimAmount').value);
-      if (!amount || amount <= 0) { App.toast('请输入有效金额'); return; }
-
-      const status = mask.querySelector('#reimStatus').value;
-      const data = {
-        ...rec,
-        amount,
-        category: chosenCat,
-        description: mask.querySelector('#reimDesc').value.trim(),
-        date: mask.querySelector('#reimDate').value,
-        status,
-        note: mask.querySelector('#reimNote').value.trim(),
-        attachmentIds: [...editingAttachmentIds]
-      };
-      // 自动补充流转时间戳
-      if (status === 'submitted' && !data.submittedDate) data.submittedDate = todayStr();
-      if (status === 'received' && !data.receivedDate) data.receivedDate = todayStr();
-
-      // 清理被移除的孤儿图片(编辑模式下对比原始列表)
-      if (existing && existing.attachmentIds) {
-        const removed = existing.attachmentIds.filter(id => !editingAttachmentIds.includes(id));
-        for (const id of removed) await DB.delete('reim_attachments', id);
+    // 取消编辑时的附件清理:
+    // - 新建模式:清理所有新增的图片(都是孤儿)
+    // - 编辑模式:仅清理"新增"的图片,被软删除的原有图片自动保留(因为没真删 DB)
+    async function cancelEditCleanup(existing) {
+      const originalIds = (existing && existing.attachmentIds) || [];
+      const toDelete = editingAttachmentIds.filter(id => !originalIds.includes(id));
+      for (const attId of toDelete) {
+        try { await DB.delete('reim_attachments', attId); } catch(e) {}
       }
+    }
 
-      if (existing) {
-        await DB.put('reimbursements', data);
-      } else {
-        delete data.id;
-        data.createdAt = Date.now();
-        await DB.add('reimbursements', data);
+    mask.querySelector('#reimSave').onclick = async (e) => {
+      const saveBtn = e.currentTarget;
+      // 防重复点击
+      if (saveBtn.dataset.saving === '1') return;
+      saveBtn.dataset.saving = '1';
+      saveBtn.style.opacity = '0.6';
+      try {
+        const amount = parseFloat(mask.querySelector('#reimAmount').value);
+        if (!amount || amount <= 0 || !Number.isFinite(amount)) { App.toast('请输入有效金额'); return; }
+        if (!mask.querySelector('#reimDate').value) { App.toast('请选择日期'); return; }
+
+        const status = mask.querySelector('#reimStatus').value;
+        const data = {
+          ...rec,
+          amount,
+          category: chosenCat,
+          description: mask.querySelector('#reimDesc').value.trim(),
+          date: mask.querySelector('#reimDate').value,
+          status,
+          note: mask.querySelector('#reimNote').value.trim(),
+          attachmentIds: [...editingAttachmentIds]
+        };
+        // 状态流转日期:回退时清理不应存在的字段,前进时补缺
+        if (status === 'pending')  { delete data.submittedDate; delete data.receivedDate; }
+        if (status === 'submitted'){ delete data.receivedDate; if (!data.submittedDate) data.submittedDate = todayStr(); }
+        if (status === 'received') { if (!data.submittedDate) data.submittedDate = todayStr(); if (!data.receivedDate) data.receivedDate = todayStr(); }
+
+        // 清理被软删除的图片(编辑模式下对比原始列表)
+        if (existing && existing.attachmentIds) {
+          const removed = existing.attachmentIds.filter(id => !editingAttachmentIds.includes(id));
+          for (const id of removed) {
+            try { await DB.delete('reim_attachments', id); } catch(e) {}
+          }
+        }
+
+        if (existing) {
+          await DB.put('reimbursements', data);
+        } else {
+          delete data.id;
+          data.createdAt = Date.now();
+          await DB.add('reimbursements', data);
+        }
+        App.toast('已保存 ✓');
+        mask.classList.remove('show');
+        render();
+      } catch (err) {
+        App.toast('保存失败: ' + err.message);
+      } finally {
+        saveBtn.dataset.saving = '';
+        saveBtn.style.opacity = '';
       }
-      App.toast('已保存 ✓');
-      mask.classList.remove('show');
-      render();
     };
   }
 

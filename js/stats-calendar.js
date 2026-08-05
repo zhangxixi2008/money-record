@@ -101,13 +101,24 @@ const StatsCalendar = (() => {
     container.querySelector('#calPrev').onclick = () => {
       viewMonth--;
       if (viewMonth < 0) { viewMonth = 11; viewYear--; }
+      // 切换月份时若 selectedDate 不属于当前月,重置为该月 1 号
+      resetSelectedIfOutOfMonth();
       render(container);
     };
     container.querySelector('#calNext').onclick = () => {
       viewMonth++;
       if (viewMonth > 11) { viewMonth = 0; viewYear++; }
+      resetSelectedIfOutOfMonth();
       render(container);
     };
+
+    function resetSelectedIfOutOfMonth() {
+      if (!selectedDate) return;
+      const [sy, sm] = selectedDate.split('-').map(Number);
+      if (sy !== viewYear || sm !== viewMonth + 1) {
+        selectedDate = `${viewYear}-${String(viewMonth + 1).padStart(2, '0')}-01`;
+      }
+    }
 
     container.querySelectorAll('.calendar-day:not(.empty)').forEach(cell => {
       cell.onclick = () => {
@@ -121,9 +132,9 @@ const StatsCalendar = (() => {
 
   async function renderDetail(container, dateStr) {
     const expenses = (await DB.queryByDateRange('expenses', dateStr, dateStr))
-      .sort((a,b) => (a.time||'').localeCompare(b.time||''));
+      .sort((a,b) => (b.time||'').localeCompare(a.time||''));
     const incomes = (await DB.queryByDateRange('incomes', dateStr, dateStr))
-      .sort((a,b) => (a.time||'').localeCompare(b.time||''));
+      .sort((a,b) => (b.time||'').localeCompare(a.time||''));
     const reim = (await DB.queryByDateRange('reimbursements', dateStr, dateStr));
 
     const cats = await DB.all('categories');

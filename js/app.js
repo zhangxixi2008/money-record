@@ -41,6 +41,16 @@ const App = (() => {
       URL.revokeObjectURL(img.src);
     });
 
+    // 移除首页 FAB(避免在统计/报销/设置页残留)
+    document.getElementById('fabIncome')?.remove();
+
+    // 关闭所有可能残留的 modal-mask(编辑弹窗/图片查看器)
+    document.querySelectorAll('.modal-mask.show').forEach(m => {
+      // 释放查看器内的 blob URL
+      m.querySelectorAll('img[src^="blob:"]').forEach(img => URL.revokeObjectURL(img.src));
+      m.classList.remove('show');
+    });
+
     // 更新底部导航高亮
     document.querySelectorAll('.nav-item').forEach(n => {
       n.classList.toggle('active', n.dataset.route === route);
@@ -51,12 +61,20 @@ const App = (() => {
 
     // 渲染页面
     try {
-      routes[route]();
+      const result = routes[route]();
+      // 路由是 async 函数时,catch 它的 Promise reject
+      if (result && typeof result.catch === 'function') {
+        result.catch(err => showRouteError(err));
+      }
     } catch (err) {
-      // 子模块未实现时显示占位
-      document.getElementById('main').innerHTML =
-        `<div class="placeholder">该模块开发中…<br><small>${err.message}</small></div>`;
+      showRouteError(err);
     }
+  }
+
+  function showRouteError(err) {
+    document.getElementById('main').innerHTML =
+      `<div class="placeholder">页面加载失败<br><small>${err.message}</small></div>`;
+    console.error('路由错误:', err);
   }
 
   async function start() {

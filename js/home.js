@@ -239,7 +239,9 @@ const Home = (() => {
     if (k === '⌫') {
       amount = amount.slice(0, -1);
     } else if (k === '.') {
-      if (!amount.includes('.')) amount += '.';
+      // 金额为空时不允许以小数点开头,避免显示 "¥."
+      if (!amount || amount.includes('.')) return;
+      amount += '.';
     } else {
       // 限制:整数部分最多8位,小数部分最多2位
       const parts = amount.split('.');

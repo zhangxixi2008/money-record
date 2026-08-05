@@ -92,6 +92,18 @@ function seedDefaultCategories(db) {
   });
 }
 
+// 强制重新写入默认分类(用于清空数据后恢复)
+function reseedDefaultCategories() {
+  return new Promise((resolve, reject) => {
+    if (!_db) { reject(new Error('DB 未打开')); return; }
+    const tx = _db.transaction('categories', 'readwrite');
+    const st = tx.objectStore('categories');
+    [...DEFAULT_EXPENSE_CATEGORIES, ...DEFAULT_INCOME_CATEGORIES].forEach((c) => st.put(c));
+    tx.oncomplete = () => resolve();
+    tx.onerror = () => reject(tx.error);
+  });
+}
+
 // 通用 CRUD 封装
 function dbAdd(store, value) {
   return new Promise((resolve, reject) => {
@@ -167,5 +179,6 @@ window.DB = {
   get: dbGet,
   all: dbAll,
   clear: dbClear,
-  queryByDateRange: dbQueryByDateRange
+  queryByDateRange: dbQueryByDateRange,
+  reseedDefaultCategories
 };

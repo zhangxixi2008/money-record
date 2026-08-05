@@ -83,7 +83,7 @@ const Settings = (() => {
           <div class="cat-row-name">${c.name}</div>
           <div class="cat-row-status">
             <span class="badge ${c.active ? 'badge-active' : 'badge-inactive'}">${c.active ? '启用' : '停用'}</span>
-            ${c.id.length > 10 ? '<span class="badge badge-custom">自定义</span>' : ''}
+            ${c.id.startsWith('c_') ? '<span class="badge badge-custom">自定义</span>' : ''}
           </div>
         </div>
         <div class="cat-row-actions">
@@ -340,6 +340,10 @@ const Settings = (() => {
       await DB.clear('incomes');
       await DB.clear('reimbursements');
       await DB.clear('reim_attachments');
+      await DB.clear('budgets');
+      await DB.clear('categories');
+      // 恢复默认分类,避免清空后首页无法记账
+      await DB.reseedDefaultCategories();
       App.toast('已清空全部数据');
       renderContent();
     };
@@ -413,9 +417,10 @@ const Settings = (() => {
 
   // Blob → Base64 DataURL
   function blobToBase64(blob) {
-    return new Promise((resolve) => {
+    return new Promise((resolve, reject) => {
       const reader = new FileReader();
       reader.onloadend = () => resolve(reader.result);
+      reader.onerror = () => reject(reader.error || new Error('Blob 读取失败'));
       reader.readAsDataURL(blob);
     });
   }
@@ -441,21 +446,13 @@ const Settings = (() => {
         App.toast('文件格式不正确');
         return;
       }
-      await DB.clear('expenses');
-      await DB.clear('incomes');
-      await DB.clear('reimbursements');
-      await DB.clear('budgets');
-      await DB.clear('categories');
-      await DB.clear('reim_attachments');
-      for (const r of data.expenses) await DB.put('expenses', r);
-      for (const r of (data.incomes||[])) await DB.put('incomes', r);
-      for (const r of (data.reimbursements||[])) await DB.put('reimbursements', r);
-      for (const r of (data.budgets||[])) await DB.put('budgets', r);
-      for (const r of (data.categories||[])) await DB.put('categories', r);
-      // 恢复图片附件(Base64 → Blob)
+
+      // 阶段 1:先解析所有附件 Base64 → Blob,全部成功后再清空写入
+      // 避免解析失败导致旧数据已清空而新数据未写入
+      const parsedAttachments = [];
       for (const att of (data.reim_attachments || [])) {
         const blob = base64ToBlob(att.dataURL);
-        await DB.put('reim_attachments', {
+        parsedAttachments.push({
           id: att.id,
           blob,
           mimeType: att.mimeType,
@@ -463,11 +460,30 @@ const Settings = (() => {
           createdAt: att.createdAt
         });
       }
+
+      // 阶段 2:清空所有表
+      await DB.clear('expenses');
+      await DB.clear('incomes');
+      await DB.clear('reimbursements');
+      await DB.clear('budgets');
+      await DB.clear('categories');
+      await DB.clear('reim_attachments');
+
+      // 阶段 3:写入新数据
+      for (const r of data.expenses) await DB.put('expenses', r);
+      for (const r of (data.incomes||[])) await DB.put('incomes', r);
+      for (const r of (data.reimbursements||[])) await DB.put('reimbursements', r);
+      for (const r of (data.budgets||[])) await DB.put('budgets', r);
+      for (const r of (data.categories||[])) await DB.put('categories', r);
+      for (const att of parsedAttachments) await DB.put('reim_attachments', att);
+
       App.toast('数据已恢复 ✓');
       renderContent();
     } catch (err) {
       App.toast('导入失败: ' + err.message);
     }
+    // 清空 input value 以便再次选择同一文件触发 onchange
+    e.target.value = '';
   }
 
   // ============ 外观 ============
