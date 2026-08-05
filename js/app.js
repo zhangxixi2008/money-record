@@ -36,6 +36,11 @@ const App = (() => {
     if (!routes[route]) route = 'home';
     currentRoute = route;
 
+    // 路由切换前,释放 #main 内所有 blob: URL,防止跨页面累积泄露
+    document.querySelectorAll('#main img[src^="blob:"]').forEach(img => {
+      URL.revokeObjectURL(img.src);
+    });
+
     // 更新底部导航高亮
     document.querySelectorAll('.nav-item').forEach(n => {
       n.classList.toggle('active', n.dataset.route === route);

@@ -6,11 +6,22 @@ const Reimbursement = (() => {
   let filterStatus = 'all'; // 'all' | 'pending' | 'submitted' | 'received'
 
   async function init() {
+    // 路由进入报销页时,清理可能残留的图片查看器(避免跨路由 Object URL 泄露)
+    const viewer = document.getElementById('imgViewerMask');
+    if (viewer) {
+      const img = viewer.querySelector('img');
+      if (img && img.src && img.src.startsWith('blob:')) URL.revokeObjectURL(img.src);
+      viewer.classList.remove('show');
+    }
     await render();
   }
 
   async function render() {
     const main = document.getElementById('main');
+    // 重渲染前释放所有列表缩略图的 Object URL,避免 Blob 内存累积
+    main.querySelectorAll('img[src^="blob:"]').forEach(img => {
+      URL.revokeObjectURL(img.src);
+    });
     const all = await DB.all('reimbursements');
 
     const pending = all.filter(r => r.status === 'pending');
@@ -178,6 +189,11 @@ const Reimbursement = (() => {
 
   // 渲染缩略图(列表中的小预览)
   async function renderThumbnails(container, attachmentIds, reimId) {
+    // 释放上一轮渲染遗留的 Object URL,避免 Blob 内存泄露
+    container.querySelectorAll('img[src^="blob:"]').forEach(img => {
+      URL.revokeObjectURL(img.src);
+    });
+
     const thumbs = [];
     for (const attId of attachmentIds) {
       const att = await DB.get('reim_attachments', attId);
@@ -234,6 +250,11 @@ const Reimbursement = (() => {
 
   // 在编辑器中渲染附件区域
   async function renderEditorAttachments(container) {
+    // 释放上一轮渲染遗留的 Object URL
+    container.querySelectorAll('img[src^="blob:"]').forEach(img => {
+      URL.revokeObjectURL(img.src);
+    });
+
     const thumbs = [];
     for (const attId of editingAttachmentIds) {
       const att = await DB.get('reim_attachments', attId);
@@ -325,6 +346,12 @@ const Reimbursement = (() => {
 
     let currentIdx = allIds.indexOf(attId);
     if (currentIdx < 0) currentIdx = 0;
+
+    // 重新打开查看器前,先释放上一轮残留的 Object URL
+    const prevImg = mask.querySelector('img');
+    if (prevImg && prevImg.src && prevImg.src.startsWith('blob:')) {
+      URL.revokeObjectURL(prevImg.src);
+    }
 
     async function showImage() {
       const id = allIds[currentIdx];
