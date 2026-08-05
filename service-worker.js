@@ -1,10 +1,11 @@
 // Service Worker - Money Record PWA 离线缓存
-const CACHE_NAME = 'money-record-v2';  // v2: 新增图标缓存
+const CACHE_NAME = 'money-record-v3';  // v3: 新增 SVG 图标
 const ASSETS = [
   './',
   './index.html',
   './manifest.json',
   './assets/icons/icon-512.jpg',
+  './assets/icons/icon.svg',
   './css/style.css',
   './js/app.js',
   './js/db.js',
